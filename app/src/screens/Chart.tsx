@@ -47,16 +47,16 @@ const spacingKey = (chartId: string) => `guitarbook.chartColumnSpacing.${chartId
 
 function loadSpacing(chartId: string): Spacing {
   try {
-    if (window.localStorage.getItem(spacingKey(chartId)) === 'compact') return 'compact'
+    if (window.localStorage.getItem(spacingKey(chartId)) === 'even') return 'even'
   } catch {
-    /* storage unavailable: even */
+    /* storage unavailable: compact */
   }
-  return 'even'
+  return 'compact'
 }
 
 function saveSpacing(chartId: string, s: Spacing) {
   try {
-    if (s === 'even') window.localStorage.removeItem(spacingKey(chartId))
+    if (s === 'compact') window.localStorage.removeItem(spacingKey(chartId))
     else window.localStorage.setItem(spacingKey(chartId), s)
   } catch {
     /* ignore */
@@ -234,7 +234,7 @@ function Viewer({ song, chart }: { song: SongDoc; chart: SourceDoc }) {
   // line, so lines are never cut or overlapped; if that's wider than the window, the chart scrolls sideways.
   // "Even" also stretches the columns to fill the window; "Compact" keeps each to the longest line, packed to the left.
   const text = chart.text ?? ''
-  const gapCh = spacing === 'compact' ? 3 : 4
+  const gapCh = spacing === 'compact' ? 7 : 8
   const textStyle: React.CSSProperties =
     columns > 1
       ? {
