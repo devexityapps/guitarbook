@@ -1,4 +1,4 @@
-// Extension SPEC §6.6: the one song field when saving a text file as a chart.
+// Extension SPEC §6.4 and §6.6: the one song field when saving a link or a text file as a chart.
 import { useId, useState } from 'react'
 import { suggestSongs } from '@shared'
 import type { SongDoc } from './data'
@@ -8,11 +8,17 @@ import { songUrl } from './config'
  * §6.6's one song field: type to pick an existing song from the suggestions, or type a new song's title. When the
  * box holds an existing song's title, an icon opens that song in the app.
  */
-export function SongPicker({ songs, value, picked, onType, onPick }: {
+export function SongPicker({ songs, value, picked, what, newHint, pickedHint, onType, onPick }: {
   songs: SongDoc[]
   value: string
-  /** The existing song the chart will be added to, or null for a new song. */
+  /** The existing song the chart or link will be added to, or null for a new song. */
   picked: SongDoc | null
+  /** What's being saved, for the line under the box. */
+  what: 'chart' | 'link'
+  /** The line under the box when a new song will be made (default: "Creates a new song with this title."). */
+  newHint?: string
+  /** The line under the box when it names an existing song (default: "Adds the link to this song by …"). */
+  pickedHint?: string
   onType: (v: string) => void
   onPick: (s: SongDoc) => void
 }) {
@@ -66,7 +72,7 @@ export function SongPicker({ songs, value, picked, onType, onPick }: {
           </ul>
         )}
       </div>
-      <span className="hint">{picked ? `Adds the chart to this song${picked.artist ? ` by ${picked.artist}` : ''}.` : value.trim() ? 'Creates a new song with this title.' : 'Type to find one of your songs.'}</span>
+      <span className="hint">{picked ? (pickedHint ?? `Adds the ${what} to this song${picked.artist ? ` by ${picked.artist}` : ''}.`) : value.trim() ? (newHint ?? 'Creates a new song with this title.') : 'Type to find one of your songs.'}</span>
     </div>
   )
 }

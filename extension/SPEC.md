@@ -99,8 +99,7 @@ When the popup opens:
 3. **Parse:** run the shared `parseLink(url, titleHint)` from `shared/`, with the tab title as the hint. It returns site, canonical key, title and artist guesses, and suggested tags.
 4. **Look up:**
    - query `sourceKeys array-contains canonicalKey` → saved (§6.2)
-   - else, if title and artist were guessed, query `matchKey` → "matches an existing song" (§6.3)
-   - else → new (§6.4)
+   - else → not saved (§6.4): list the songs for the song picker, which starts on a song with the guessed title
 
 ### Site-specific prefill
 
@@ -149,24 +148,32 @@ A text file the user opens in Chrome, local (`file:///…/Kiss of Life.txt`) or 
 "Sign in with Google" button, plus one line: "Use the same Google account as the Guitarbook app."
 
 ### 6.2 Page already saved
+- **Laid out like 6.4:** banner, then this link, then the one song box. No other song fields: the open-song icon in the box (or "Open in library") goes to the song in the app for anything more.
 - **Banner:** "Saved in *Song title*", plus "Last opened X · opened N times" for this link.
-- **Editable song fields:** title, artist, key, status, tags.
-- **Editable fields for this link:** link title.
+- **This link:** link title (editable), **Remove link** (confirm). If it's the song's last link, offer instead: "Delete the song too?" (confirm).
+- **Song:** the §6.6 typeahead box, starting on the song the link is on ("This link is on this song by *Artist*. Open it to edit the song.").
+  - Picking or typing another song's title, or typing a new title, shows **Move link to *Song*** / **Move link to a new song**, with **Cancel** (back to the current song). Nothing moves until that's clicked.
+  - A new song gets just the typed title (no artist, key or tags; status Wishlist).
+  - The link keeps its open history: its events move with it, and both songs' open count and last opened follow.
+  - If the link was the old song's only resource, confirm "*Song* has nothing else on it. Delete it after moving the link?" (Cancel keeps the empty song).
+  - The move is one batched write, then the popup shows 6.2 for the song the link is now on.
+- **"Mark opened now"** button: logs an open for this link. Opens aren't recorded automatically when you merely visit a saved page.
 - **Notes and link labels are not in the popup** (any state). They're edited in the app; the popup stays for quick saves and fixes. Saving from the popup leaves `notes` empty for a new song and `label` null for a new link, and never overwrites existing values.
-- **Saving:** autosaves on change (debounced ~600 ms), with a small "Saved" indicator. Edits made just before the popup closes must still be written: flush any pending save immediately on `pagehide` / `visibilitychange`.
+- **Saving the link title:** autosaves on change (debounced ~600 ms), with a small "Saved" indicator. Edits made just before the popup closes must still be written: flush any pending save immediately on `pagehide` / `visibilitychange`.
 - **Other resources on this song** (was "Other links"): compact list (site · label or link title · last opened). Clicking one opens it in a new tab and logs an open, exactly as in the app (event doc + `lastOpenedAt` + `openCount`).
   - The user's own charts (app SPEC §4.8) appear here too, as "My chart · *title*" (just "My chart" when it has no title). Clicking one opens the chart's viewer in the app (`#/song/<id>/chart/<sourceId>`) in a new tab and logs an open the same way.
-- **"Mark opened now"** button: logs an open for this link. Opens aren't recorded automatically when you merely visit a saved page.
-- **Remove this link** (confirm). If it's the song's last link, offer instead: "Delete the song too?" (confirm).
 
 ### 6.3 Not saved, but matches an existing song
-- **Panel:** "Already in your library: *Song* — *Artist* (N links)", with **Add to this song** (default) / **New song**.
-- **Add to this song:** saves the link at once and switches to 6.2.
-- **New song:** goes to the 6.4 form.
+No separate panel: the 6.4 song picker starts on the matching song.
 
-### 6.4 Not saved, new
-- **Form prefilled per §5:** title, artist, key (empty unless the parser found one), status (default: always Wishlist), tags (parser suggestions). On YouTube, the start-time option.
-- **Save** creates the song, then switches to 6.2.
+### 6.4 Not saved
+- **This link** first: link title, and on YouTube the start-time option.
+- **Song:** the same one typeahead box as §6.6, and no other song fields.
+  - Starts on a song with the guessed title (same normalization as the duplicate-song match), whatever its artist; if several share the title, the one with the guessed artist. Else the guessed title as typed text.
+  - Picking a suggestion, or a box holding an existing song's title, adds the link to that song (its tags gain the parser's suggestions).
+  - Otherwise the typed text becomes a new song's title, status always Wishlist, no key. While the box still holds the guessed title, the new song also gets the guessed artist and suggested tags; editing the title away from the guess drops them.
+  - The line under the box says which: "Adds the link to this song by *Artist*" or "Creates a new song by *Artist* with this title, tagged *tags*".
+- **Save** ("Add to *Song*" or "Save to Guitarbook") saves the link, creating the song if needed, then switches to 6.2.
 - Nothing is written until Save is clicked.
 
 ### 6.5 Can't save this page

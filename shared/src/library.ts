@@ -174,8 +174,14 @@ export function suggestSongs<S extends { title: string; artist: string | null }>
   return groups.flat().slice(0, limit)
 }
 
-/** The song whose title is exactly this one (same normalization as the duplicate-song match, SPEC §4.4), if any. */
-export function findSongByTitle<S extends { title: string }>(songs: S[], title: string): S | undefined {
+/**
+ * The song whose title is exactly this one (same normalization as the duplicate-song match, SPEC §4.4), if any.
+ * Given an artist, a song with that title and artist wins over one with only the title.
+ */
+export function findSongByTitle<S extends { title: string; artist?: string | null }>(songs: S[], title: string, artist?: string | null): S | undefined {
   const t = normalizeForMatch(title)
-  return t ? songs.find((s) => normalizeForMatch(s.title) === t) : undefined
+  if (!t) return undefined
+  const same = songs.filter((s) => normalizeForMatch(s.title) === t)
+  const a = artist ? normalizeForMatch(artist) : ''
+  return (a && same.find((s) => s.artist && normalizeForMatch(s.artist) === a)) || same[0]
 }

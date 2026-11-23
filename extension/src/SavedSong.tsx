@@ -1,46 +1,20 @@
 // Popup state 6.2 (extension/SPEC.md): this page is already saved on a song.
 import { useEffect, useRef, useState } from 'react'
-import { KEY_ROOTS, SITE_NAMES, STATUSES, isChart, mergeTags, type KeyMode, type Status } from '@shared'
-import { countOpens, deleteSong, patchSong, patchSongNow, recordOpen, removeSource, type SongDoc, type SongPatch, type SourceDoc } from './data'
+import { SITE_NAMES, findSongByTitle, isChart, normalizeForMatch } from '@shared'
+import { countOpens, deleteSong, listSongs, moveSource, patchSong, patchSongNow, recordOpen, removeSource, type SongDoc, type SongPatch } from './data'
 import { openedText, timesText } from './format'
 import { chartUrl, songUrl } from './config'
 import { Footer, Header } from './layout'
-import { Field, TagInput } from './ui'
+import { Field } from './ui'
+import { SongPicker } from './SongPicker'
+import { NEW_SONG_STATUS } from './NewSong'
 
-interface Form { title: string; artist: string; key: string; status: Status; tags: string[]; linkTitle: string }
-
-const keyValue = (root: string | null, mode: KeyMode | null) => (root ? `${root}|${mode ?? 'major'}` : '')
-const KEY_OPTIONS = KEY_ROOTS.flatMap((r) => (['major', 'minor'] as const).map((m) => ({ value: `${r}|${m}`, label: `${r} ${m}` })))
-
-const formOf = (song: SongDoc, src: SourceDoc | undefined): Form => ({
-  title: song.title,
-  artist: song.artist ?? '',
-  key: keyValue(song.keyRoot, song.keyMode),
-  status: song.status,
-  tags: song.tags,
-  linkTitle: src?.title ?? '',
-})
-
-/** What differs between the form and the saved song; null when nothing does. Only these fields are ever written. */
-function diff(f: Form, song: SongDoc, canonicalKey: string): SongPatch | null {
-  const patch: SongPatch = {}
-  const title = f.title.trim()
-  if (title && title !== song.title) patch.title = title
-  const artist = f.artist.trim() || null
-  if (artist !== song.artist) patch.artist = artist
-  const [root, mode] = f.key ? (f.key.split('|') as [string, KeyMode]) : [null, null]
-  // A null mode on a song with a key reads as major (the app saves a blank mode as null), so it isn't a change.
-  const savedMode = song.keyRoot ? (song.keyMode ?? 'major') : null
-  if (root !== song.keyRoot || mode !== savedMode) { patch.keyRoot = root; patch.keyMode = mode }
-  if (f.status !== song.status) patch.status = f.status
-  const tags = mergeTags([], f.tags)
-  if (JSON.stringify(tags) !== JSON.stringify(song.tags)) patch.tags = tags
+/** The link title as typed vs. as saved; null when nothing differs. Only the link's title is edited here. */
+function diff(linkTitle: string, song: SongDoc, canonicalKey: string): SongPatch | null {
   const src = song.sources.find((s) => s.canonicalKey === canonicalKey)
-  const linkTitle = f.linkTitle.trim()
-  if (src && (linkTitle !== (src.title ?? ''))) {
-    patch.sources = song.sources.map((s) => (s.id === src.id ? { ...s, title: linkTitle || null } : s))
-  }
-  return Object.keys(patch).length ? patch : null
+  const t = linkTitle.trim()
+  if (!src || t === (src.title ?? '')) return null
+  return { sources: song.sources.map((s) => (s.id === src.id ? { ...s, title: t || null } : s)) }
 }
 
 type Save = 'idle' | 'saving' | 'saved' | { error: string }
@@ -51,14 +25,14 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
   canonicalKey: string
   email: string | null
   onSignOut: () => void
-  /** The link or the song is gone: look this page up again. */
+  /** The link moved, or the link or song is gone: look this page up again. */
   onChanged: () => void
 }) {
   const [song, setSong] = useState(initial)
   const songRef = useRef(initial)
   const src = song.sources.find((s) => s.canonicalKey === canonicalKey)
-  const [form, setForm] = useState(() => formOf(initial, initial.sources.find((s) => s.canonicalKey === canonicalKey)))
-  const formRef = useRef(form)
+  const [linkTitle, setLinkTitle] = useState(src?.title ?? '')
+  const linkTitleRef = useRef(linkTitle)
   const [save, setSave] = useState<Save>('idle')
   const [opens, setOpens] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -66,20 +40,28 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const now = new Date()
 
+  // The song box (§6.2): every song for the picker; starts on this song.
+  const [songs, setSongs] = useState<SongDoc[]>([])
+  const [songText, setSongText] = useState(initial.title)
+  const [chosen, setChosen] = useState<SongDoc | null>(initial)
+  const [moving, setMoving] = useState(false)
+  const newSongId = useRef(crypto.randomUUID())
+
   useEffect(() => {
     if (!src) return
     countOpens(uid, src.id).then(setOpens, () => setOpens(null))
   }, [uid, src?.id])
+  useEffect(() => { listSongs(uid).then(setSongs, () => {}) }, [uid])
 
   const setLocal = (next: SongDoc) => { songRef.current = next; setSong(next) }
 
-  /** Writes whatever differs, repeating if the form changed meanwhile. */
+  /** Writes the link title if it differs, repeating if it changed meanwhile. */
   const flush = async () => {
     if (writing.current) return
     writing.current = true
     try {
       for (;;) {
-        const patch = diff(formRef.current, songRef.current, canonicalKey)
+        const patch = diff(linkTitleRef.current, songRef.current, canonicalKey)
         if (!patch) break
         setSave('saving')
         setLocal(await patchSong(uid, songRef.current, patch))
@@ -92,20 +74,19 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
     }
   }
 
-  const change = (next: Form) => {
-    formRef.current = next
-    setForm(next)
+  const changeLinkTitle = (v: string) => {
+    linkTitleRef.current = v
+    setLinkTitle(v)
     setSave('idle')
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), 600)
   }
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => change({ ...form, [k]: v })
 
   // The popup closes as soon as the user clicks elsewhere: write pending edits right away.
   useEffect(() => {
     const flushNow = () => {
       clearTimeout(timer.current)
-      const patch = diff(formRef.current, songRef.current, canonicalKey)
+      const patch = diff(linkTitleRef.current, songRef.current, canonicalKey)
       if (patch) patchSongNow(uid, songRef.current, patch)
     }
     const onHide = () => { if (document.visibilityState === 'hidden') flushNow() }
@@ -139,7 +120,41 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
     }
   }
 
-  const others = song.sources.filter((s) => s.id !== src?.id)
+  // Where the box points: the picked song; else this song while its title is typed; else a song with the typed
+  // title; else (with text) a new song. Anything other than this song offers "Move link".
+  const typed = songText.trim()
+  const others = songs.filter((s) => s.id !== song.id)
+  const target = chosen
+    ?? (normalizeForMatch(typed) && normalizeForMatch(typed) === normalizeForMatch(song.title) ? song : findSongByTitle(others, typed, song.artist))
+    ?? null
+  const elsewhere = target ? target.id !== song.id : typed !== ''
+  const pickerSongs = [song, ...others]
+
+  const move = async () => {
+    if (!src || !elsewhere) return
+    const only = songRef.current.sources.length === 1
+    const dropOld = only && window.confirm(`“${songRef.current.title}” has nothing else on it. Delete it after moving the link?`)
+    setMoving(true)
+    setError(null)
+    try {
+      clearTimeout(timer.current)
+      await flush()
+      await moveSource(
+        uid,
+        songRef.current,
+        src.id,
+        target ?? { id: newSongId.current, fields: { title: typed, artist: null, keyRoot: null, keyMode: null, tags: [], status: NEW_SONG_STATUS } },
+        dropOld,
+      )
+      onChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setMoving(false)
+    }
+  }
+  const resetSong = () => { setSongText(song.title); setChosen(song) }
+
+  const rest = song.sources.filter((s) => s.id !== src?.id)
   const indicator =
     save === 'saving' ? <span className="save">Saving…</span>
     : save === 'saved' ? <span className="save ok">✓ Saved</span>
@@ -163,7 +178,7 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
           <section className="section first">
             <h2 className="eyebrow">This link · {SITE_NAMES[src.site]}</h2>
             <Field label="Link title">
-              <input className="input" value={form.linkTitle} placeholder="The page's title" onChange={(e) => set('linkTitle', e.target.value)} />
+              <input className="input" value={linkTitle} placeholder="The page's title" onChange={(e) => changeLinkTitle(e.target.value)} />
             </Field>
             <div className="actions">
               <button className="link danger" onClick={() => void remove()}>Remove link</button>
@@ -171,35 +186,36 @@ export function SavedSong({ uid, initial, canonicalKey, email, onSignOut, onChan
           </section>
         )}
 
-        <section className={src ? 'section' : 'section first'}>
-          <h2 className="eyebrow">Song</h2>
-          <div className="stack">
-            <Field label="Title"><input className="input" value={form.title} onChange={(e) => set('title', e.target.value)} /></Field>
-            <Field label="Artist"><input className="input" value={form.artist} onChange={(e) => set('artist', e.target.value)} /></Field>
-            <div className="row">
-              <Field label="Key">
-                <select className="input" value={form.key} onChange={(e) => set('key', e.target.value)}>
-                  <option value="" aria-label="No key"></option>
-                  {KEY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-              </Field>
-              <Field label="Status">
-                <select className="input" value={form.status} onChange={(e) => set('status', e.target.value as Status)}>
-                  {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
-              </Field>
-            </div>
-            <TagInput tags={form.tags} onChange={(t) => set('tags', t)} />
-          </div>
-        </section>
+        {src && (
+          <section className="section">
+            <SongPicker
+              songs={pickerSongs}
+              value={songText}
+              picked={target}
+              what="link"
+              pickedHint={target && !elsewhere ? `This link is on this song${song.artist ? ` by ${song.artist}` : ''}. Open it to edit the song.` : undefined}
+              newHint="Moves the link to a new song with this title."
+              onType={(v) => { setSongText(v); setChosen(null) }}
+              onPick={(s) => { setSongText(s.title); setChosen(s) }}
+            />
+            {elsewhere && (
+              <div className="row">
+                <button className="btn primary" disabled={moving} onClick={() => void move()}>
+                  {moving ? 'Moving…' : target ? `Move link to ${target.title}` : 'Move link to a new song'}
+                </button>
+                <button className="btn" disabled={moving} onClick={resetSong}>Cancel</button>
+              </div>
+            )}
+          </section>
+        )}
 
-        {others.length > 0 && (
+        {rest.length > 0 && (
           <section className="section">
             <h2 className="eyebrow">Other resources on this song</h2>
             <div className="others">
-              {others.map((o) => (
+              {rest.map((o) => (
                 <button key={o.id} className="other" onClick={() => { void chrome.tabs.create({ url: isChart(o) ? chartUrl(song.id, o.id) : o.url }); opened(o.id) }}>
-                  <span className="other-main">{SITE_NAMES[o.site]}{o.title || o.label ? ` · ${o.title || o.label}` : ""}</span>
+                  <span className="other-main">{SITE_NAMES[o.site]}{o.title || o.label ? ` · ${o.title || o.label}` : ''}</span>
                   <span className="other-sub">{openedText(o.lastOpenedAt, now)}</span>
                 </button>
               ))}

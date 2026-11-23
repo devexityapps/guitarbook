@@ -1,16 +1,15 @@
-// Popup states 6.3 and 6.4 (extension/SPEC.md): this page isn't saved yet.
+// Popup state 6.4 (extension/SPEC.md): this page isn't saved yet.
 import { useRef, useState, type ReactNode } from 'react'
 import { Timestamp } from 'firebase/firestore'
-import { KEY_ROOTS, SITE_NAMES, STATUSES, cleanPageTitle, mergeTags, sourceFromParsed, type KeyMode, type ParsedLink, type ResourceSite, type Status } from '@shared'
+import { SITE_NAMES, cleanPageTitle, findSongByTitle, mergeTags, sourceFromParsed, type ParsedLink, type Status } from '@shared'
 import { createSong, patchSong, type SongDoc } from './data'
 import { libraryUrl } from './config'
 import { Footer, Header } from './layout'
-import { Field, TagInput } from './ui'
+import { Field } from './ui'
+import { SongPicker } from './SongPicker'
 
 /** A new song always starts as Wishlist (SPEC §6.4). */
 export const NEW_SONG_STATUS: Status = 'wishlist'
-
-const KEY_OPTIONS = KEY_ROOTS.flatMap((r) => (['major', 'minor'] as const).map((m) => ({ value: `${r}|${m}`, label: `${r} ${m}` })))
 
 /** 222 -> "3:42", 3725 -> "1:02:05". */
 function clock(total: number): string {
@@ -21,16 +20,21 @@ function clock(total: number): string {
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`
 }
 
-const SHORT_SITE: Record<ResourceSite, string> = { youtube: 'YouTube', ultimateguitar: 'UG', songsterr: 'Songsterr', other: 'Link', chart: 'Chart' }
-const linkSummary = (song: SongDoc) => song.sources.map((s) => SHORT_SITE[s.site]).join(', ')
+/**
+ * The song a link should start on (SPEC §6.4): one with the guessed title, preferring the one with the guessed
+ * artist too.
+ */
+export function preselectSong(songs: SongDoc[], parsed: ParsedLink): SongDoc | null {
+  return parsed.titleGuess ? findSongByTitle(songs, parsed.titleGuess, parsed.artistGuess) ?? null : null
+}
 
 interface Props {
   uid: string
   parsed: ParsedLink
   /** The tab's title: kept on the link as its own title, separate from the song's title. */
   pageTitle: string
-  /** A song with the same title and artist, if there is one. */
-  match: SongDoc | null
+  /** Every song, for the picker. */
+  songs: SongDoc[]
   email: string | null
   onSignOut: () => void
   /** YouTube: where the video is now, in seconds (offered as the link's start time). */
@@ -41,20 +45,27 @@ interface Props {
   hint?: ReactNode
 }
 
-export function NewSong({ uid, parsed, pageTitle, match, playbackSec, email, onSignOut, onSaved, hint }: Props) {
+export function NewSong({ uid, parsed, pageTitle, songs, playbackSec, email, onSignOut, onSaved, hint }: Props) {
   // Fixed per form, so a retry after a failed save overwrites the same song and link instead of adding another.
   const songId = useRef(crypto.randomUUID())
   const sourceId = useRef(crypto.randomUUID())
+  const [preselect] = useState(() => preselectSong(songs, parsed))
   const [useStart, setUseStart] = useState(false)
-  const [mode, setMode] = useState<'match' | 'form'>(match ? 'match' : 'form')
   const [linkTitle, setLinkTitle] = useState(cleanPageTitle(pageTitle) ?? '')
-  const [title, setTitle] = useState(parsed.titleGuess ?? '')
-  const [artist, setArtist] = useState(parsed.artistGuess ?? '')
-  const [key, setKey] = useState('')
-  const [status, setStatus] = useState<Status>(NEW_SONG_STATUS)
-  const [tags, setTags] = useState<string[]>(parsed.suggestedTags)
+  const [songText, setSongText] = useState(preselect?.title ?? parsed.titleGuess ?? '')
+  /** A song picked from the suggestions (or the one the page points to); typing clears it. */
+  const [chosen, setChosen] = useState<SongDoc | null>(preselect)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // The page's artist and tags guesses go with a new song only while the box still holds the guessed title.
+  const typed = songText.trim()
+  const guessesApply = !!parsed.titleGuess && findSongByTitle([{ title: parsed.titleGuess }], typed) !== undefined
+  const newArtist = guessesApply ? parsed.artistGuess : null
+  const newTags = guessesApply ? mergeTags([], parsed.suggestedTags) : []
+  // The link goes to the chosen song; else to a song with the typed title (the one with the guessed artist, if
+  // several share it); else to a new song.
+  const attachTo = chosen ?? findSongByTitle(songs, typed, newArtist) ?? null
 
   const source = () => {
     const src = sourceFromParsed(parsed, { id: sourceId.current, label: null, title: linkTitle, now: Timestamp.now() })
@@ -69,11 +80,20 @@ export function NewSong({ uid, parsed, pageTitle, match, playbackSec, email, onS
   }
   const where = parsed.site === 'other' ? 'this page' : `this ${SITE_NAMES[parsed.site]} page`
 
-  const run = async (job: () => Promise<SongDoc>) => {
+  const save = async () => {
     setBusy(true)
     setError(null)
     try {
-      onSaved(await job())
+      if (attachTo) {
+        onSaved(await patchSong(uid, attachTo, { sources: [...attachTo.sources, source()], tags: mergeTags(attachTo.tags, parsed.suggestedTags) }))
+      } else {
+        onSaved(await createSong(
+          uid,
+          songId.current,
+          { title: typed, artist: newArtist?.trim() || null, keyRoot: null, keyMode: null, tags: newTags, status: NEW_SONG_STATUS },
+          source(),
+        ))
+      }
     } catch (err) {
       // Keep the form as it is (SPEC §6: never close or reset silently).
       setError(err instanceof Error ? err.message : String(err))
@@ -81,93 +101,36 @@ export function NewSong({ uid, parsed, pageTitle, match, playbackSec, email, onS
     }
   }
 
-  const attach = () =>
-    run(() => patchSong(uid, match!, { sources: [...match!.sources, source()], tags: mergeTags(match!.tags, parsed.suggestedTags) }))
-
-  const create = () =>
-    run(async () => {
-      const [keyRoot, keyMode] = key ? (key.split('|') as [string, KeyMode]) : [null, null]
-      const song = await createSong(
-        uid,
-        songId.current,
-        { title: title.trim(), artist: artist.trim() || null, keyRoot, keyMode, tags: mergeTags([], tags), status },
-        source(),
-      )
-      return song
-    })
-
+  const newHint = `Creates a new song${newArtist ? ` by ${newArtist}` : ''} with this title${newTags.length ? `, tagged ${newTags.join(', ')}` : ''}.`
   const openLibrary = () => { void chrome.tabs.create({ url: libraryUrl() }); window.close() }
-  const header = <Header right={<span>Not saved yet</span>} />
-
-  // Everything about the link comes first; the song's own fields follow under their own heading.
-  const linkSection = (
-    <section className="section first">
-      <h2 className="eyebrow">This link · {SITE_NAMES[parsed.site]}</h2>
-      <Field label="Link title">
-        <input className="input" value={linkTitle} placeholder="The page's title" onChange={(e) => setLinkTitle(e.target.value)} />
-      </Field>
-      {playbackSec !== undefined && (
-        <label className="check">
-          <input type="checkbox" checked={useStart} onChange={(e) => setUseStart(e.target.checked)} />
-          <span>Start at {clock(playbackSec)} (where you are now)</span>
-        </label>
-      )}
-    </section>
-  )
-
-  if (mode === 'match' && match) {
-    return (
-      <div className="popup">
-        {header}
-        <main className="body">
-          {linkSection}
-          <div className="banner warn match">
-            <div className="banner-title">Already in your library</div>
-            <div className="match-song">{match.title}</div>
-            <div className="banner-sub">
-              {match.artist ? `${match.artist} · ` : ''}{match.sources.length} {match.sources.length === 1 ? 'resource' : 'resources'} ({linkSummary(match)})
-            </div>
-            <div className="row">
-              <button className="btn primary" disabled={busy} onClick={() => void attach()}>{busy ? 'Adding…' : 'Add to this song'}</button>
-              <button className="btn" disabled={busy} onClick={() => setMode('form')}>New song</button>
-            </div>
-          </div>
-          {error && <p className="error small">{error}</p>}
-          {hint}
-        </main>
-        <Footer openLabel="Open library" onOpen={openLibrary} email={email} onSignOut={onSignOut} />
-      </div>
-    )
-  }
 
   return (
     <div className="popup">
-      {header}
+      <Header right={<span>Not saved yet</span>} />
       <main className="body">
         <p className="status-line">Filled in from {where}. Check and save.</p>
-        {linkSection}
-        <section className="section">
-          <h2 className="eyebrow">Song</h2>
-        <div className="stack">
-          <Field label="Title"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-          <Field label="Artist (optional)">
-            <input className="input" value={artist} placeholder="Artist" onChange={(e) => setArtist(e.target.value)} />
+        <section className="section first">
+          <h2 className="eyebrow">This link · {SITE_NAMES[parsed.site]}</h2>
+          <Field label="Link title">
+            <input className="input" value={linkTitle} placeholder="The page's title" onChange={(e) => setLinkTitle(e.target.value)} />
           </Field>
-          <div className="row">
-            <Field label="Key">
-              <select className="input" value={key} onChange={(e) => setKey(e.target.value)}>
-                <option value="" aria-label="No key"></option>
-                {KEY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Status">
-              <select className="input" value={status} onChange={(e) => setStatus(e.target.value as Status)}>
-                {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-              </select>
-            </Field>
-          </div>
-          <TagInput tags={tags} onChange={setTags} />
-        </div>
+          {playbackSec !== undefined && (
+            <label className="check">
+              <input type="checkbox" checked={useStart} onChange={(e) => setUseStart(e.target.checked)} />
+              <span>Start at {clock(playbackSec)} (where you are now)</span>
+            </label>
+          )}
+        </section>
+        <section className="section">
+          <SongPicker
+            songs={songs}
+            value={songText}
+            picked={attachTo}
+            what="link"
+            newHint={newHint}
+            onType={(v) => { setSongText(v); setChosen(null) }}
+            onPick={(s) => { setSongText(s.title); setChosen(s) }}
+          />
         </section>
         {error && <p className="error small">Couldn't save: {error}</p>}
         {hint}
@@ -177,7 +140,11 @@ export function NewSong({ uid, parsed, pageTitle, match, playbackSec, email, onS
         onOpen={openLibrary}
         email={email}
         onSignOut={onSignOut}
-        primary={<button className="btn primary big" disabled={busy || !title.trim()} onClick={() => void create()}>{busy ? 'Saving…' : 'Save to Guitarbook'}</button>}
+        primary={
+          <button className="btn primary big" disabled={busy || (!attachTo && !typed)} onClick={() => void save()}>
+            {busy ? 'Saving…' : attachTo ? `Add to ${attachTo.title}` : 'Save to Guitarbook'}
+          </button>
+        }
       />
     </div>
   )

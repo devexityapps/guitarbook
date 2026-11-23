@@ -146,4 +146,9 @@ test('song picker: suggestions by title word-start, then artist, then contains; 
   assert.equal(findSongByTitle(lib, 'kiss of life!')?.id, '2')
   assert.equal(findSongByTitle(lib, 'Kiss of'), undefined)
   assert.equal(findSongByTitle(lib, ''), undefined)
+  // With an artist: the song with that title and artist wins; else any song with the title, whatever its artist.
+  const dup = [{ id: 'a', title: 'Wonderwall', artist: null }, { id: 'b', title: 'Wonderwall', artist: 'Oasis' }, { id: 'c', title: 'Wonderwall', artist: 'Ryan Adams' }]
+  assert.equal(findSongByTitle(dup, 'wonderwall', 'ryan adams')?.id, 'c')
+  assert.equal(findSongByTitle(dup, 'Wonderwall', 'Noel Gallagher')?.id, 'a')
+  assert.equal(findSongByTitle(dup, 'Wonderwall')?.id, 'a')
 })

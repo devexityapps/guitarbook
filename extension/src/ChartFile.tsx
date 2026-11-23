@@ -175,6 +175,7 @@ function NewChart({ uid, url, text, songs, preselect, email, onSignOut, onSaveAs
             songs={songs}
             value={songText}
             picked={attachTo}
+            what="chart"
             onType={(v) => { setSongText(v); setChosen(null) }}
             onPick={(s) => { setSongText(s.title); setChosen(s) }}
           />

@@ -1,10 +1,10 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth/web-extension'
-import { deriveFields, parseLink, type ParsedLink } from '@shared'
+import { parseLink, type ParsedLink } from '@shared'
 import { auth } from './firebase'
 import { isOwnApp, libraryUrl } from './config'
-import { findSongByMatchKey, findSongBySourceKey, libraryIsEmpty, type SongDoc } from './data'
+import { findSongBySourceKey, listSongs, type SongDoc } from './data'
 import { AUTH_ERROR_KEY } from './messages'
 import { Footer, Header } from './layout'
 import { SavedSong } from './SavedSong'
@@ -137,7 +137,7 @@ function SignedOut() {
 type Lookup =
   | { kind: 'loading' }
   | { kind: 'saved'; song: SongDoc }
-  | { kind: 'new'; match: SongDoc | null; empty: boolean }
+  | { kind: 'new'; songs: SongDoc[] }
   | { kind: 'error'; message: string }
 
 function SignedIn({ user }: { user: User }) {
@@ -160,10 +160,8 @@ function SignedIn({ user }: { user: User }) {
         setLookup({ kind: 'saved', song })
         return
       }
-      // Not saved: does a song with this title and artist exist? (Only when both were guessed.)
-      const matchKey = parsed.titleGuess && parsed.artistGuess ? deriveFields({ title: parsed.titleGuess, artist: parsed.artistGuess, sources: [] }).matchKey : null
-      const match = matchKey ? await findSongByMatchKey(user.uid, matchKey) : null
-      setLookup({ kind: 'new', match, empty: match ? false : await libraryIsEmpty(user.uid) })
+      // Not saved: every song, for the song picker (it starts on the song the page points to, §6.4).
+      setLookup({ kind: 'new', songs: await listSongs(user.uid) })
     } catch {
       setLookup({ kind: 'error', message: "Can't reach Guitarbook right now." })
     }
@@ -252,11 +250,11 @@ function SignedIn({ user }: { user: User }) {
           parsed={linkPage.parsed}
           pageTitle={linkPage.title}
           playbackSec={linkPage.playbackSec}
-          match={lookup.match}
+          songs={lookup.songs}
           email={email}
           onSignOut={out}
           onSaved={(song) => setLookup({ kind: 'saved', song })}
-          hint={lookup.empty ? <p className="hint">Signed in as {email}. Your songs are on a different account? <button className="link" onClick={out}>Sign out</button></p> : null}
+          hint={lookup.songs.length === 0 ? <p className="hint">Signed in as {email}. Your songs are on a different account? <button className="link" onClick={out}>Sign out</button></p> : null}
         />
     )
   }

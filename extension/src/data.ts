@@ -16,10 +16,6 @@ export async function findSongBySourceKey(uid: string, canonicalKey: string): Pr
   return snap.docs[0] ? asSong(snap.docs[0]) : null
 }
 
-export async function libraryIsEmpty(uid: string): Promise<boolean> {
-  return (await getDocsFromServer(query(songsOf(uid), limit(1)))).empty
-}
-
 /** How many times this link has been opened (events are logged per source). */
 export async function countOpens(uid: string, sourceId: string): Promise<number> {
   const snap = await getCountFromServer(query(collection(db, 'users', uid, 'events'), where('sourceId', '==', sourceId)))
@@ -84,11 +80,6 @@ export async function deleteSong(uid: string, id: string) {
   }
 }
 
-/** A song with this normalized title and artist (matchKey, SPEC §3), if any. */
-export async function findSongByMatchKey(uid: string, matchKey: string): Promise<SongDoc | null> {
-  const snap = await getDocsFromServer(query(songsOf(uid), where('matchKey', '==', matchKey), limit(1)))
-  return snap.docs[0] ? asSong(snap.docs[0]) : null
-}
 
 export type NewSongFields = Pick<Song<Timestamp>, 'title' | 'artist' | 'keyRoot' | 'keyMode' | 'tags' | 'status'>
 
@@ -115,10 +106,66 @@ export async function createSong(uid: string, id: string, fields: NewSongFields,
 }
 
 /**
- * Every song, for the song picker on a text file (SPEC §6.6), A–Z by title. Unlike the lookups above it may come
+ * Every song, for the song picker (SPEC §6.4, §6.6), A–Z by title. Unlike the lookups above it may come
  * from the offline cache, so it's quick after the first time; a song saved moments ago elsewhere may be missing.
  */
 export async function listSongs(uid: string): Promise<SongDoc[]> {
   const snap = await getDocs(songsOf(uid))
   return snap.docs.map(asSong).sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base', numeric: true }))
+}
+
+/**
+ * Moves a link to another song, or to a new one (SPEC §6.2). Its open events go with it (their songId changes, and
+ * both songs' openCount and lastOpenedAt follow). With `dropOld` the old song, which had nothing else on it, is
+ * deleted. One batch, so either all of it happens or none of it does. Returns the song the link is now on.
+ */
+export async function moveSource(
+  uid: string,
+  from: SongDoc,
+  sourceId: string,
+  to: SongDoc | { id: string; fields: NewSongFields },
+  dropOld: boolean,
+): Promise<SongDoc> {
+  const source = from.sources.find((s) => s.id === sourceId)
+  if (!source) throw new Error('This link is no longer on that song.')
+  const events = await withTimeout(getDocsFromServer(query(collection(db, 'users', uid, 'events'), where('sourceId', '==', sourceId))))
+  const opens = events.docs.filter((d) => d.get('action') === 'open').length
+  const now = Timestamp.now()
+  const batch = writeBatch(db)
+
+  let next: SongDoc
+  if ('fields' in to) {
+    const data: Song<Timestamp> = {
+      ...to.fields,
+      notes: '',
+      sources: [source],
+      createdAt: now,
+      updatedAt: now,
+      lastOpenedAt: source.lastOpenedAt,
+      openCount: opens,
+      ...deriveFields({ title: to.fields.title, artist: to.fields.artist, sources: [source] }),
+    }
+    batch.set(doc(db, 'users', uid, 'songs', to.id), data)
+    next = { ...data, id: to.id }
+  } else {
+    const sources = [...to.sources, source]
+    const patch = { sources, lastOpenedAt: latestOpened(sources), ...deriveFields({ ...to, sources }), updatedAt: now }
+    batch.update(doc(db, 'users', uid, 'songs', to.id), { ...patch, openCount: increment(opens) })
+    next = { ...to, ...patch, openCount: to.openCount + opens }
+  }
+  events.docs.forEach((d) => batch.update(d.ref, { songId: next.id }))
+
+  if (dropOld) {
+    // Any events left on the old song belonged to links already removed from it; they go with it.
+    const left = await withTimeout(getDocsFromServer(query(collection(db, 'users', uid, 'events'), where('songId', '==', from.id))))
+    left.docs.filter((d) => d.get('sourceId') !== sourceId).forEach((d) => batch.delete(d.ref))
+    batch.delete(doc(db, 'users', uid, 'songs', from.id))
+  } else {
+    const sources = from.sources.filter((s) => s.id !== sourceId)
+    batch.update(doc(db, 'users', uid, 'songs', from.id), {
+      sources, lastOpenedAt: latestOpened(sources), openCount: increment(-opens), ...deriveFields({ ...from, sources }), updatedAt: now,
+    })
+  }
+  await withTimeout(batch.commit())
+  return next
 }
