@@ -159,6 +159,7 @@ Single "Sign in with Google" button. After sign-in, go to Library.
   - Recently added
   - A–Z by title
   - Persist the chosen sort in localStorage, wrapped in try/catch.
+- **Filters and search are kept** while you move around the app: coming back from a song (or reloading the tab) shows the Library with the same filters and search, and the search box open if it has text. Stored in sessionStorage (wrapped in try/catch), so a new tab or a fresh launch of the installed app starts unfiltered.
 - **Row contents:** title; artist · key; status pill; sites present (YouTube · UG · Songsterr · Chart); right column "Never opened" / "Today" / "N days since opened".
 - **Staleness:** highlight the right column in amber when the item has never been opened or was last opened more than `settings.staleDays` days ago.
 - **Thumbnails** (when `settings.showThumbnails` is on):

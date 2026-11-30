@@ -35,6 +35,38 @@ const SITE_SHORT: { site: ResourceSite; label: string; filterLabel?: string }[] 
   { site: 'chart', label: 'Chart', filterLabel: 'My charts' },
 ]
 
+const FILTERS_KEY = 'guitarbook.filters'
+
+/**
+ * The filters and search last used in this tab (SPEC §4.2), so they're still set when you come back from a song.
+ * sessionStorage: kept through reloads of the tab, but a new tab or a fresh launch starts unfiltered.
+ */
+function loadFilters(): Filters {
+  try {
+    const v = JSON.parse(window.sessionStorage.getItem(FILTERS_KEY) ?? 'null') as Partial<Filters> | null
+    if (!v || typeof v !== 'object') return NO_FILTERS
+    const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [])
+    return {
+      query: typeof v.query === 'string' ? v.query : '',
+      statuses: strings(v.statuses).filter((s) => STATUSES.some((o) => o.value === s)) as Filters['statuses'],
+      tags: strings(v.tags),
+      sites: strings(v.sites).filter((s) => SITE_SHORT.some((o) => o.site === s)) as Filters['sites'],
+      keyRoot: typeof v.keyRoot === 'string' ? v.keyRoot : null,
+    }
+  } catch {
+    return NO_FILTERS
+  }
+}
+
+function saveFilters(f: Filters) {
+  try {
+    window.sessionStorage.setItem(FILTERS_KEY, JSON.stringify(f))
+  } catch {
+    /* ignore */
+  }
+}
+
+
 /** First YouTube source with a video id (SPEC §4.2); playlist-only links have none. */
 const thumbVideoId = (song: SongDoc) => song.sources.find((s) => s.site === 'youtube' && s.ytVideoId)?.ytVideoId
 
@@ -75,11 +107,12 @@ function Row({ song, showThumb, staleDays, now }: { song: SongDoc; showThumb: bo
 export function Library() {
   const songs = useSongs()
   const { staleDays, showThumbnails } = useSettings()
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
+  const [filters, setFilters] = useState<Filters>(loadFilters)
   const [sort, setSort] = useState<SortKey>(loadSort)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(() => filters.query !== '')
+  useEffect(() => saveFilters(filters), [filters])
 
   useEffect(() => {
     if (!addOpen) return
