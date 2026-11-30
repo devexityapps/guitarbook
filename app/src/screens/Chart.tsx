@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Timestamp } from 'firebase/firestore'
 import { CHART_MAX_LENGTH, chartSource, chartTitle, findMatchingSong, isChart } from '@shared'
 import { createSong, newSongRef, newSourceId, setSources, useSongs, useUid, type SongDoc, type SourceDoc } from '../data'
-import { Field, Header, IconBack, SongFields, emptySongForm, songFieldsFrom, type SongFormValues } from '../ui'
+import { Field, Header, IconBack, IconPrinter, SongFields, emptySongForm, songFieldsFrom, type SongFormValues } from '../ui'
 import { goBack } from '../router'
 
 // The user's own charts: chord or tab text stored on the song as a resource (SPEC §4.8).
@@ -262,6 +262,7 @@ function Viewer({ song, chart }: { song: SongDoc; chart: SourceDoc }) {
           <div className="chart-tools">
             {sizeButtons}
             <button type="button" className="btn small-btn" onClick={enterFull}>Full screen</button>
+            <button type="button" className="btn small-btn icon-only" aria-label="Print" title="Print" onClick={() => window.print()}><IconPrinter /></button>
           </div>
         </>
       )}

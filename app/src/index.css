@@ -197,6 +197,7 @@ textarea.input { resize: vertical; min-height: 88px; }
 .chart-heading h1 { font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
 .chart-tools { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 8px; }
 .small-btn { min-height: 40px; padding: 0 14px; border-radius: 12px; font-size: 15px; }
+.small-btn.icon-only { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; padding: 0 10px; }
 /* No wrapping and exact spacing, so chords over lyrics and tab staves stay aligned; wide lines scroll sideways. */
 .chart-scroll { flex: 1; overflow-x: auto; }
 .chart-text { margin: 0; padding: 12px 16px 120px; overflow-x: auto; white-space: pre; line-height: 1.35; color: var(--text); font-family: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Roboto Mono', 'Liberation Mono', monospace; -webkit-text-size-adjust: none; text-size-adjust: none; tab-size: 8; }
@@ -234,3 +235,14 @@ textarea.input { resize: vertical; min-height: 88px; }
 .signed-in-as { margin: 0 0 12px; overflow-wrap: anywhere; }
 .wide-btn { width: 100%; min-height: 56px; border-radius: 16px; font-size: 17px; }
 .settings-foot { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 56px; }
+
+/* Printing a chart (SPEC §4.8): just the text, in its columns; none of the page's controls. */
+@media print {
+  @page { margin: 12mm; }
+  html, body, #root, .chart-page { background: #fff !important; color: #000 !important; min-height: 0; }
+  .chart-page .topbar, .chart-tools, .chart-float { display: none !important; }
+  .chart-scroll { overflow: visible; }
+  .chart-text { color: #000 !important; padding: 0 !important; overflow: visible !important; }
+  /* The page sets the width, not the screen's sideways-scrolling layout. */
+  .chart-text.columns { width: auto !important; min-width: 0 !important; column-rule-color: #bbb; }
+}
