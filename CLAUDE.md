@@ -4,6 +4,10 @@ Phone-first PWA for organizing guitar song and lesson links (YouTube, Ultimate G
 
 **The spec is `SPEC.md`. Read it before doing anything.** It defines scope, data model, screens, link parsing, terms-of-service constraints and the build order.
 
+**Feature specs added after v1 live in `specs/`** (e.g. `specs/playlists.md`). Each has its own build order; read it when I point you to it.
+
+**`BACKLOG.md` is ideas only. Never build anything from it unless I say so.**
+
 ## Repo rules
 - Single repo with four parts: `app/`, `shared/`, `extension/`, `site/`. Each deploys independently.
 - **Work in `app/`, `shared/` and `extension/`.** The only file in `app/` the extension work may add is `app/public/extension-auth.html` (the hosted sign-in page, extension step 3), plus the derived-field changes in the app already specified. Don't scaffold anything in `site/`.
