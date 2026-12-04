@@ -1,9 +1,14 @@
 // Playlists (specs/playlists.md): the Library's Playlists view (§3.2) and the playlist screen (§3.3).
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { cleanPlaylistName, playlistSongs, relativeDays, sortPlaylists } from '@shared'
-import { createPlaylist, deletePlaylist, renamePlaylist, usePlaylists, useSongs, useUid, type PlaylistDoc, type SongDoc } from '../data'
+import { cleanPlaylistName, matchesQuery, playlistSongs, relativeDays, sortPlaylists, sortSongs } from '@shared'
+import {
+  addToPlaylist, createPlaylist, deletePlaylist, removeFromPlaylist, renamePlaylist, reorderPlaylist, usePlaylists, useSettings, useSongs, useUid,
+  type PlaylistDoc, type SongDoc,
+} from '../data'
+import { keyText } from '../format'
 import { navigate } from '../router'
-import { Field, IconBack, IconDots, IconPlus, InlineText, Sheet } from '../ui'
+import { Field, IconBack, IconDots, IconPlus, IconSearch, InlineText, Sheet } from '../ui'
+import { Row } from './Library'
 
 /** How many of the playlist's songs are in the library (ids of deleted songs don't count, §2). */
 const songCount = (p: PlaylistDoc, songs: SongDoc[] | null) => (songs ? playlistSongs(p.songIds, songs).length : p.songIds.length)
@@ -89,7 +94,10 @@ export function PlaylistScreen({ id }: { id: string }) {
   const playlists = usePlaylists()
   const songs = useSongs()
   const playlist = playlists?.find((p) => p.id === id)
+  const { staleDays, showThumbnails } = useSettings()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [picking, setPicking] = useState(false)
 
   useEffect(() => {
     if (!menuOpen) return
@@ -114,7 +122,21 @@ export function PlaylistScreen({ id }: { id: string }) {
     deletePlaylist(uid, playlist.id)
     navigate('/playlists', true)
   }
+  // The songs in order, skipping any no longer in the library (§2).
+  const shown = playlistSongs(playlist.songIds, songs ?? [])
   const count = songCount(playlist, songs)
+  const now = new Date()
+  /** ↑ / ↓ in Edit mode: saves the whole new order at once, without missing songs. */
+  const move = (i: number, dir: -1 | 1) => {
+    const ids = shown.map((s) => s.id)
+    const j = i + dir
+    if (j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j]!, ids[i]!]
+    reorderPlaylist(uid, playlist, ids)
+  }
+  const addSongs = (
+    <button type="button" className="btn small-btn" onClick={() => { setEditing(false); setPicking(true) }}>+ Add songs</button>
+  )
 
   return (
     <main className="screen">
@@ -139,8 +161,105 @@ export function PlaylistScreen({ id }: { id: string }) {
           <InlineText label="Playlist name" value={playlist.name} required onSave={(name) => renamePlaylist(uid, playlist, name, songs)} />
         </h1>
         <p className="muted small last-opened">{songsText(count)}</p>
-        {count === 0 && <p className="muted playlist-empty">No songs yet.</p>}
+        {songs !== null && shown.length === 0 && (
+          <div className="playlist-empty">
+            <p className="muted">No songs yet.</p>
+            {addSongs}
+          </div>
+        )}
       </div>
+      {songs === null ? (
+        <p className="muted pad">Loading…</p>
+      ) : shown.length > 0 && (
+        <>
+          <div className="playlist-tools">
+            {editing ? (
+              <button type="button" className="btn small-btn primary" onClick={() => setEditing(false)}>Done</button>
+            ) : (
+              <>
+                <button type="button" className="btn small-btn" onClick={() => setEditing(true)}>Edit</button>
+                {addSongs}
+              </>
+            )}
+          </div>
+          <ul className={`list${editing ? ' editing' : ''}`}>
+            {shown.map((s, i) => (
+              <Row
+                key={s.id}
+                song={s}
+                showThumb={showThumbnails && !editing}
+                staleDays={staleDays}
+                now={now}
+                position={i + 1}
+                edit={editing ? { first: i === 0, last: i === shown.length - 1, onUp: () => move(i, -1), onDown: () => move(i, 1), onRemove: () => removeFromPlaylist(uid, playlist, s.id, songs) } : undefined}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+      {picking && songs && (
+        <SongPickerSheet
+          songs={songs}
+          inPlaylist={new Set(playlist.songIds)}
+          onClose={() => setPicking(false)}
+          onAdd={(ids) => { addToPlaylist(uid, playlist, ids, songs); setPicking(false) }}
+        />
+      )}
     </main>
+  )
+}
+
+// ---- §3.4 Song picker ------------------------------------------------------------
+
+/**
+ * The library A–Z with a search box (Library search matching) and a checkbox per song. Songs already in the playlist
+ * are checked and disabled ("In playlist"). Picked songs are added in the order they were picked.
+ */
+function SongPickerSheet({ songs, inPlaylist, onClose, onAdd }: {
+  songs: SongDoc[]
+  inPlaylist: Set<string>
+  onClose: () => void
+  onAdd: (ids: string[]) => void
+}) {
+  const [query, setQuery] = useState('')
+  const [picked, setPicked] = useState<string[]>([])
+  const list = useMemo(() => sortSongs(songs, 'az').filter((s) => matchesQuery(s, query)), [songs, query])
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))
+
+  return (
+    <Sheet title="Add songs" onClose={onClose}>
+      <label className="search">
+        <IconSearch />
+        <input type="search" aria-label="Search songs, artists, tags" placeholder="Search songs, artists, tags" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {list.length === 0 ? (
+        <p className="muted">{query.trim() ? 'No songs match.' : 'Your library is empty.'}</p>
+      ) : (
+        <ul className="pick-list">
+          {list.map((s) => {
+            const already = inPlaylist.has(s.id)
+            const sub = [s.artist, keyText(s.keyRoot, s.keyMode)].filter(Boolean).join(' · ')
+            return (
+              <li key={s.id}>
+                <label className={`pick-row${already ? ' disabled' : ''}`}>
+                  <input type="checkbox" className="checkbox" checked={already || picked.includes(s.id)} disabled={already} onChange={() => toggle(s.id)} />
+                  <span className="pick-main">
+                    <span className="pick-title">{s.title}</span>
+                    {sub && <span className="muted small">{sub}</span>}
+                  </span>
+                  {already && <span className="muted small pick-note">In playlist</span>}
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="row sheet-actions">
+        <button type="button" className="btn" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn primary" disabled={picked.length === 0} onClick={() => onAdd(picked)}>
+          Add {picked.length} {picked.length === 1 ? 'song' : 'songs'}
+        </button>
+      </div>
+    </Sheet>
   )
 }

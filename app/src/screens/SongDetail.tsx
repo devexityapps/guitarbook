@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { KEY_ROOTS, SITE_NAMES, STATUSES, chartTitle, isChart, isStale, mergeTags, type KeyMode, type Song, type Status } from '@shared'
 import type { Timestamp } from 'firebase/firestore'
-import { deleteSong, patchSong, recordOpen, setSources, useSettings, useSongs, useUid, type SongDoc, type SourceDoc } from '../data'
+import { deleteSong, patchSong, recordOpen, setSources, usePlaylists, useSettings, useSongs, useUid, type SongDoc, type SourceDoc } from '../data'
 import { lastOpenedText, openedText, toDate } from '../format'
 import { Field, Header, IconBack, IconDots, IconOut, IconPage, IconPlus, InlineText, PillSelect, SITE_ICONS, Sheet, TagInput, Thumb } from '../ui'
 import { navigate } from '../router'
@@ -14,6 +14,7 @@ const defaultLabel = (s: SourceDoc) => { try { return new URL(s.url).hostname.re
 
 export function SongDetail({ id }: { id: string }) {
   const songs = useSongs()
+  const playlists = usePlaylists()
   const uid = useUid()
   const { staleDays, showThumbnails } = useSettings()
   const [menuFor, setMenuFor] = useState<string | null>(null)
@@ -54,7 +55,7 @@ export function SongDetail({ id }: { id: string }) {
   )
   const removeSong = async () => {
     if (!window.confirm(`Delete "${song.title}" and its open history? This can't be undone.`)) return
-    await deleteSong(uid, song.id)
+    await deleteSong(uid, song.id, playlists ?? [])
     navigate('/', true)
   }
 

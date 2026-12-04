@@ -5,7 +5,7 @@ import {
 } from '@shared'
 import { useSettings, useSongs, type SongDoc } from '../data'
 import { keyText, sinceOpened, toDate } from '../format'
-import { Chips, IconFilters, IconGear, IconPlus, IconSearch, Sheet, SITE_ICONS, StatusPill, Thumb } from '../ui'
+import { Chips, IconFilters, IconGear, IconPlus, IconSearch, IconX, Sheet, SITE_ICONS, StatusPill, Thumb } from '../ui'
 import { navigate } from '../router'
 import { PlaylistsList } from './Playlists'
 
@@ -80,14 +80,27 @@ function siteIcon(song: SongDoc): string | undefined {
 }
 
 
-function Row({ song, showThumb, staleDays, now }: { song: SongDoc; showThumb: boolean; staleDays: number; now: Date }) {
+/** Controls a playlist row shows in Edit mode (specs/playlists.md §3.3). */
+export interface RowEdit {
+  first: boolean
+  last: boolean
+  onUp: () => void
+  onDown: () => void
+  onRemove: () => void
+}
+
+/**
+ * A Library row (SPEC §4.2). Playlists use it too (specs/playlists.md §3.3), with the song's position at the far
+ * left; in Edit mode it gets ↑ ↓ × and no longer opens the song.
+ */
+export function Row({ song, showThumb, staleDays, now, position, edit }: { song: SongDoc; showThumb: boolean; staleDays: number; now: Date; position?: number; edit?: RowEdit }) {
   const sites = SITE_SHORT.filter((s) => song.sources.some((src) => src.site === s.site)).map((s) => s.label)
   const sub = [song.artist, keyText(song.keyRoot, song.keyMode)].filter(Boolean).join(' · ')
   const since = sinceOpened(song.lastOpenedAt, now)
   const stale = isStale(toDate(song.lastOpenedAt), now, staleDays)
-  return (
-    <li>
-      <a className="row-link" href={`#/song/${song.id}`}>
+  const body = (
+    <>
+        {position !== undefined && <span className="row-pos">{position}</span>}
         {showThumb && <Thumb videoId={thumbVideoId(song)} icon={siteIcon(song)} />}
         <div className="row-main">
           <div className="row-title">{song.title}</div>
@@ -101,7 +114,23 @@ function Row({ song, showThumb, staleDays, now }: { song: SongDoc; showThumb: bo
           <div className="since-big">{since.big}</div>
           <div className="since-small">{since.small}</div>
         </div>
-      </a>
+    </>
+  )
+  if (edit) {
+    return (
+      <li className="row-editing">
+        <div className="row-link">{body}</div>
+        <div className="row-edit" role="group" aria-label={`Move or remove ${song.title}`}>
+          <button type="button" className="icon-btn" aria-label={`Move ${song.title} up`} disabled={edit.first} onClick={edit.onUp}>↑</button>
+          <button type="button" className="icon-btn" aria-label={`Move ${song.title} down`} disabled={edit.last} onClick={edit.onDown}>↓</button>
+          <button type="button" className="icon-btn" aria-label={`Remove ${song.title} from this playlist`} onClick={edit.onRemove}><IconX /></button>
+        </div>
+      </li>
+    )
+  }
+  return (
+    <li>
+      <a className="row-link" href={`#/song/${song.id}`}>{body}</a>
     </li>
   )
 }

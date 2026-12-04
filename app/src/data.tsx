@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
-  Timestamp, collection, deleteDoc, doc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch,
+  Timestamp, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore'
 import { DEFAULT_SETTINGS, cleanPlaylistName, deriveFields, derivedFieldsStale, liveSongIds, type Playlist, type Settings, type Song, type Source } from '@shared'
 import { db } from './firebase'
@@ -140,13 +140,21 @@ function repairDerived(uid: string, songs: SongDoc[]) {
   }
 }
 
-/** Deletes the song and its events. Events are found by songId (single-field query, no index needed). */
-export async function deleteSong(uid: string, id: string) {
+/**
+ * Deletes the song and its events. Events are found by songId (single-field query, no index needed). The song also
+ * leaves every playlist it was in, in the same batch as the song itself (specs/playlists.md §2).
+ */
+export async function deleteSong(uid: string, id: string, playlists: PlaylistDoc[] = []) {
   const events = await getDocs(query(collection(db, 'users', uid, 'events'), where('songId', '==', id)))
   const refs = [doc(db, 'users', uid, 'songs', id), ...events.docs.map((d) => d.ref)]
+  const inPlaylists = playlists.filter((p) => p.songIds.includes(id))
   for (let i = 0; i < refs.length; i += 450) {
     const batch = writeBatch(db)
     refs.slice(i, i + 450).forEach((r) => batch.delete(r))
+    if (i === 0) {
+      const now = Timestamp.now()
+      for (const p of inPlaylists) batch.update(doc(db, 'users', uid, 'playlists', p.id), { songIds: arrayRemove(id), updatedAt: now })
+    }
     void batch.commit().catch(fail('delete the song'))
   }
 }
@@ -194,10 +202,42 @@ export function renamePlaylist(uid: string, playlist: PlaylistDoc, name: string,
     const ids = liveSongIds(playlist.songIds, songs)
     if (ids.length !== playlist.songIds.length) patch.songIds = ids
   }
-  void updateDoc(doc(db, 'users', uid, 'playlists', playlist.id), patch).catch(fail('rename the playlist'))
+  void updateDoc(playlistRef(uid, playlist.id), patch).catch(fail('rename the playlist'))
 }
 
 /** Deletes a playlist. Its songs stay in the library. */
 export function deletePlaylist(uid: string, id: string) {
   void deleteDoc(doc(db, 'users', uid, 'playlists', id)).catch(fail('delete the playlist'))
+}
+
+/**
+ * The ids to write when this playlist's list has ids of songs no longer in the library (§2 "Missing songs"), so the
+ * write drops them; null when there are none, or before the library has loaded.
+ */
+function cleanedIds(playlist: PlaylistDoc, songs: SongDoc[] | null): string[] | null {
+  if (!songs) return null
+  const ids = liveSongIds(playlist.songIds, songs)
+  return ids.length === playlist.songIds.length ? null : ids
+}
+
+const playlistRef = (uid: string, id: string) => doc(db, 'users', uid, 'playlists', id)
+
+/** Appends songs to the end, in the order given, skipping any already in it (arrayUnion). */
+export function addToPlaylist(uid: string, playlist: PlaylistDoc, ids: string[], songs: SongDoc[] | null) {
+  if (ids.length === 0) return
+  const cleaned = cleanedIds(playlist, songs)
+  const songIds = cleaned ? [...new Set([...cleaned, ...ids])] : arrayUnion(...ids)
+  void updateDoc(playlistRef(uid, playlist.id), { songIds, updatedAt: Timestamp.now() }).catch(fail('add to the playlist'))
+}
+
+/** Takes one song out of the playlist (arrayRemove). The song stays in the library. */
+export function removeFromPlaylist(uid: string, playlist: PlaylistDoc, id: string, songs: SongDoc[] | null) {
+  const cleaned = cleanedIds(playlist, songs)
+  const songIds = cleaned ? cleaned.filter((x) => x !== id) : arrayRemove(id)
+  void updateDoc(playlistRef(uid, playlist.id), { songIds, updatedAt: Timestamp.now() }).catch(fail('remove from the playlist'))
+}
+
+/** Saves a new order: the whole songIds array (the caller passes it without missing songs). */
+export function reorderPlaylist(uid: string, playlist: PlaylistDoc, songIds: string[]) {
+  void updateDoc(playlistRef(uid, playlist.id), { songIds, updatedAt: Timestamp.now() }).catch(fail('reorder the playlist'))
 }

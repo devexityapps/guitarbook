@@ -253,3 +253,23 @@ textarea.input { resize: vertical; min-height: 88px; }
 /* Playlist screen (§3.3) */
 .top-menu .danger-text { color: var(--danger); }
 .playlist-empty { margin-top: 24px; }
+.playlist-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.playlist-tools { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 16px 8px; }
+/* The song's place in the playlist, at the far left of its row */
+.row-pos { flex: none; min-width: 1.4em; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+/* Edit mode: ↑ ↓ × at the right; the "since opened" column makes room for them */
+.list li.row-editing { display: flex; align-items: center; }
+.row-editing .row-link { flex: 1; min-width: 0; padding-right: 4px; }
+.row-editing .row-since { display: none; }
+.row-edit { flex: none; display: flex; padding-right: 8px; }
+.row-edit .icon-btn { font-size: 20px; }
+.row-edit .icon-btn:disabled { opacity: .3; cursor: default; }
+/* Song picker sheet (§3.4) */
+.pick-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.pick-list li { border-bottom: 1px solid var(--border); }
+.pick-row { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 8px 2px; cursor: pointer; }
+.pick-row.disabled { cursor: default; }
+.pick-row.disabled .pick-main { opacity: .6; }
+.pick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pick-title { font-weight: 600; overflow-wrap: anywhere; }
+.pick-note { flex: none; }
