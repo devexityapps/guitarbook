@@ -6,6 +6,8 @@ import {
 import { useSettings, useSongs, type SongDoc } from '../data'
 import { keyText, sinceOpened, toDate } from '../format'
 import { Chips, IconFilters, IconGear, IconPlus, IconSearch, Sheet, SITE_ICONS, StatusPill, Thumb } from '../ui'
+import { navigate } from '../router'
+import { PlaylistsList } from './Playlists'
 
 const SORT_KEY = 'guitarbook.sort'
 
@@ -104,7 +106,29 @@ function Row({ song, showThumb, staleDays, now }: { song: SongDoc; showThumb: bo
   )
 }
 
-export function Library() {
+/** The Library's two views (specs/playlists.md §3.1): Songs at #/, Playlists at #/playlists. */
+export type LibraryView = 'songs' | 'playlists'
+const VIEW_KEY = 'guitarbook.libraryView'
+
+/** The view last chosen in this tab (sessionStorage, like the filters), so coming back to #/ from a playlist returns to Playlists. */
+export function loadView(): LibraryView {
+  try {
+    return window.sessionStorage.getItem(VIEW_KEY) === 'playlists' ? 'playlists' : 'songs'
+  } catch {
+    return 'songs'
+  }
+}
+
+function saveView(view: LibraryView) {
+  try {
+    window.sessionStorage.setItem(VIEW_KEY, view)
+  } catch {
+    /* ignore */
+  }
+}
+
+export function Library({ view = 'songs' }: { view?: LibraryView }) {
+  useEffect(() => saveView(view), [view])
   const songs = useSongs()
   const { staleDays, showThumbnails } = useSettings()
   const [filters, setFilters] = useState<Filters>(loadFilters)
@@ -148,12 +172,12 @@ export function Library() {
       <header className="topbar">
         <h1 className="big-title">Library</h1>
         <div className="topbar-actions">
-          {all.length > 0 && (
+          {view === 'songs' && all.length > 0 && (
             <button type="button" className={`icon-btn${searchOpen ? ' on' : ''}`} aria-label={searchOpen ? 'Close search' : 'Search'} aria-expanded={searchOpen} aria-controls="library-search" onClick={toggleSearch}>
               <IconSearch />
             </button>
           )}
-          {all.length > 0 && (
+          {view === 'songs' && all.length > 0 && (
             <button
               type="button"
               className={`icon-btn badge-host${filterCount ? ' on' : ''}`}
@@ -169,6 +193,17 @@ export function Library() {
         </div>
       </header>
 
+      <div className="view-switch-row">
+        <div className="seg-toggle view-switch" role="group" aria-label="Library view">
+          {([['songs', 'Songs'], ['playlists', 'Playlists']] as const).map(([v, label]) => (
+            <button key={v} type="button" className={view === v ? 'on' : undefined} aria-pressed={view === v} onClick={() => { if (v === view) return; saveView(v); navigate(v === 'songs' ? '/' : '/playlists', true) }}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {view === 'playlists' ? <PlaylistsList /> : <>
       {songs === null ? (
         <p className="muted pad">Loading…</p>
       ) : all.length === 0 ? (
@@ -291,6 +326,7 @@ export function Library() {
           </div>
         </Sheet>
       )}
+      </>}
     </main>
   )
 }

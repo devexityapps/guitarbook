@@ -70,6 +70,16 @@ export const SITE_NAMES: Record<ResourceSite, string> = {
   chart: 'My chart',
 }
 
+/** users/{uid}/playlists/{id} (specs/playlists.md §2): an ordered list of songs. Song docs don't change. */
+export interface Playlist<T> {
+  /** Required, trimmed, not empty. */
+  name: string
+  /** In order, no duplicates. May hold ids of songs since deleted elsewhere: skip those when showing it. */
+  songIds: string[]
+  createdAt: T
+  updatedAt: T
+}
+
 /** users/{uid}.settings (SPEC §3). */
 export interface Settings {
   staleDays: number

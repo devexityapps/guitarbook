@@ -1,16 +1,18 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import {
-  Timestamp, collection, doc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch,
+  Timestamp, collection, deleteDoc, doc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore'
-import { DEFAULT_SETTINGS, deriveFields, derivedFieldsStale, type Settings, type Song, type Source } from '@shared'
+import { DEFAULT_SETTINGS, cleanPlaylistName, deriveFields, derivedFieldsStale, liveSongIds, type Playlist, type Settings, type Song, type Source } from '@shared'
 import { db } from './firebase'
 
 export type SongDoc = Song<Timestamp> & { id: string }
 export type SourceDoc = Source<Timestamp>
+export type PlaylistDoc = Playlist<Timestamp> & { id: string }
 
 const SongsContext = createContext<SongDoc[] | null>(null)
 const UidContext = createContext<string>('')
 const SettingsContext = createContext<Settings>(DEFAULT_SETTINGS)
+const PlaylistsContext = createContext<PlaylistDoc[] | null>(null)
 
 /** Derived fields (SPEC §3) the app computes itself; callers never pass them. */
 type Derived = 'sourceKeys' | 'matchKey'
@@ -40,10 +42,23 @@ export function DataProvider({ uid, children }: { uid: string; children: ReactNo
       ),
     [uid],
   )
+  // Playlists (specs/playlists.md §2): a live listener on the whole collection, alongside the songs.
+  const [playlists, setPlaylists] = useState<PlaylistDoc[] | null>(null)
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, 'users', uid, 'playlists'),
+        (snap) => setPlaylists(snap.docs.map((d) => ({ ...(d.data() as Playlist<Timestamp>), id: d.id }))),
+        (err) => console.error('playlists listener', err),
+      ),
+    [uid],
+  )
   return (
     <UidContext.Provider value={uid}>
       <SettingsContext.Provider value={settings}>
-        <SongsContext.Provider value={songs}>{children}</SongsContext.Provider>
+        <SongsContext.Provider value={songs}>
+          <PlaylistsContext.Provider value={playlists}>{children}</PlaylistsContext.Provider>
+        </SongsContext.Provider>
       </SettingsContext.Provider>
     </UidContext.Provider>
   )
@@ -54,6 +69,8 @@ export const useSongs = () => useContext(SongsContext)
 export const useUid = () => useContext(UidContext)
 /** The user's settings, with defaults until (or unless) they have saved any. */
 export const useSettings = () => useContext(SettingsContext)
+/** Every playlist, unsorted; null until the first snapshot has arrived. */
+export const usePlaylists = () => useContext(PlaylistsContext)
 
 export function newSongRef(uid: string) {
   return doc(collection(db, 'users', uid, 'songs'))
@@ -152,4 +169,35 @@ export async function exportData(uid: string, settings: Settings, songs: SongDoc
     return v
   }
   return JSON.stringify({ exportedAt: new Date().toISOString(), settings, songs: plain(songs), events: plain(events) }, null, 2)
+}
+
+// ---- playlists (specs/playlists.md §2) ------------------------------------------
+
+/** Creates an empty playlist and returns its id. The name must already be non-empty after trimming. */
+export function createPlaylist(uid: string, name: string): string {
+  const ref = doc(collection(db, 'users', uid, 'playlists'))
+  const now = Timestamp.now()
+  const data: Playlist<Timestamp> = { name: cleanPlaylistName(name), songIds: [], createdAt: now, updatedAt: now }
+  void setDoc(ref, data).catch(fail('create the playlist'))
+  return ref.id
+}
+
+/**
+ * Renames a playlist (an empty name isn't saved). Like every playlist write it also drops ids of songs no longer
+ * in the library, once the library has loaded (§2 "Missing songs").
+ */
+export function renamePlaylist(uid: string, playlist: PlaylistDoc, name: string, songs: SongDoc[] | null) {
+  const clean = cleanPlaylistName(name)
+  if (!clean) return
+  const patch: Partial<Playlist<Timestamp>> = { name: clean, updatedAt: Timestamp.now() }
+  if (songs) {
+    const ids = liveSongIds(playlist.songIds, songs)
+    if (ids.length !== playlist.songIds.length) patch.songIds = ids
+  }
+  void updateDoc(doc(db, 'users', uid, 'playlists', playlist.id), patch).catch(fail('rename the playlist'))
+}
+
+/** Deletes a playlist. Its songs stay in the library. */
+export function deletePlaylist(uid: string, id: string) {
+  void deleteDoc(doc(db, 'users', uid, 'playlists', id)).catch(fail('delete the playlist'))
 }

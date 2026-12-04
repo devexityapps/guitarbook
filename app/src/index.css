@@ -246,3 +246,10 @@ textarea.input { resize: vertical; min-height: 88px; }
   /* The page sets the width, not the screen's sideways-scrolling layout. */
   .chart-text.columns { width: auto !important; min-width: 0 !important; column-rule-color: #bbb; }
 }
+
+/* Library: Songs | Playlists switch (specs/playlists.md §3.1) */
+.view-switch-row { padding: 0 16px 8px; }
+.view-switch button { min-width: 104px; }
+/* Playlist screen (§3.3) */
+.top-menu .danger-text { color: var(--danger); }
+.playlist-empty { margin-top: 24px; }

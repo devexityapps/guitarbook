@@ -2,17 +2,27 @@ import { useEffect, useState } from 'react'
 import { onAuthStateChanged, type User } from 'firebase/auth'
 import { auth } from './firebase'
 import { DataProvider } from './data'
-import { useRoute } from './router'
+import { navigate, useRoute } from './router'
 import { SignIn } from './screens/SignIn'
-import { Library } from './screens/Library'
+import { Library, loadView } from './screens/Library'
+import { PlaylistScreen } from './screens/Playlists'
 import { AddLink } from './screens/AddLink'
 import { NewSong } from './screens/NewSong'
 import { SongDetail } from './screens/SongDetail'
 import { ChartEditor, ChartViewer, NewChart } from './screens/Chart'
 import { Settings } from './screens/Settings'
 
+/** #/ is the Songs view, unless Playlists was the view last chosen in this tab (specs/playlists.md §3.1). */
+function LibraryHome() {
+  const [view] = useState(loadView)
+  useEffect(() => { if (view === 'playlists') navigate('/playlists', true) }, [view])
+  return <Library view={view} />
+}
+
 function Routes() {
   const { path } = useRoute()
+  if (path[0] === 'playlists') return <Library view="playlists" />
+  if (path[0] === 'playlist' && path[1]) return <PlaylistScreen id={path[1]} />
   if (path[0] === 'add') return <AddLink />
   if (path[0] === 'settings') return <Settings />
   if (path[0] === 'new') return path[1] === 'chart' ? <NewChart /> : <NewSong />
@@ -25,7 +35,7 @@ function Routes() {
     // Song detail edits in place; an old "#/song/<id>/edit" link lands here too.
     return <SongDetail id={path[1]} />
   }
-  return <Library />
+  return <LibraryHome />
 }
 
 export default function App() {
