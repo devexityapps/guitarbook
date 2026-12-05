@@ -237,7 +237,7 @@ Imported sources get `lastOpenedAt: null`. Bookmark add dates are not opens.
 - **Back arrow** to the Library; "Settings" title. Sections: Library, Your data, Account.
 - **Highlight items not opened in:** choice of 7, 14, 30, 60 or 90 days (default 30). Saved to `users/{uid}.settings.staleDays`, so it applies on every device.
 - **Show thumbnails:** on/off (default on). Saved to `users/{uid}.settings.showThumbnails`.
-- **Your data → Export all data (JSON):** downloads `guitarbook-export-YYYY-MM-DD.json` with `{ settings, songs, events }` for the user (dates as ISO strings). Charts are inside `songs` (their `text`), so they're included.
+- **Your data → Export all data (JSON):** downloads `guitarbook-export-YYYY-MM-DD.json` with `{ settings, songs, playlists, events }` for the user (dates as ISO strings). Charts are inside `songs` (their `text`), so they're included; playlists are per specs/playlists.md.
 - **Account:** "Signed in as *email*" and a full-width **Sign out** button. A small Guitarbook mark at the bottom.
 
 ### 4.8 Charts (the user's own chord or tab text)

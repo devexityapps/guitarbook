@@ -273,3 +273,7 @@ textarea.input { resize: vertical; min-height: 88px; }
 .pick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .pick-title { font-weight: 600; overflow-wrap: anywhere; }
 .pick-note { flex: none; }
+/* Song detail: Playlists section (specs/playlists.md §3.5) */
+.chip-link { display: inline-flex; align-items: center; color: var(--text); text-decoration: none; }
+.add-link.new-playlist { margin-top: 0; font-size: 17px; }
+.add-link.new-playlist svg { width: 20px; height: 20px; }

@@ -165,10 +165,10 @@ export function saveSetting<K extends keyof Settings>(uid: string, key: K, value
 }
 
 /**
- * SPEC §4.7 export: { settings, songs, events } for this user, Timestamps as ISO strings so the file is plain JSON.
+ * SPEC §4.7 export: { settings, songs, playlists, events } (playlists: specs/playlists.md §2) for this user, Timestamps as ISO strings so the file is plain JSON.
  * Songs come from the live list already loaded; events are read once (from the server when online, else the cache).
  */
-export async function exportData(uid: string, settings: Settings, songs: SongDoc[]): Promise<string> {
+export async function exportData(uid: string, settings: Settings, songs: SongDoc[], playlists: PlaylistDoc[]): Promise<string> {
   const events = (await getDocs(collection(db, 'users', uid, 'events'))).docs.map((d) => ({ id: d.id, ...d.data() }))
   const plain = (v: unknown): unknown => {
     if (v instanceof Timestamp) return v.toDate().toISOString()
@@ -176,16 +176,16 @@ export async function exportData(uid: string, settings: Settings, songs: SongDoc
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]))
     return v
   }
-  return JSON.stringify({ exportedAt: new Date().toISOString(), settings, songs: plain(songs), events: plain(events) }, null, 2)
+  return JSON.stringify({ exportedAt: new Date().toISOString(), settings, songs: plain(songs), playlists: plain(playlists), events: plain(events) }, null, 2)
 }
 
 // ---- playlists (specs/playlists.md §2) ------------------------------------------
 
-/** Creates an empty playlist and returns its id. The name must already be non-empty after trimming. */
-export function createPlaylist(uid: string, name: string): string {
+/** Creates a playlist (empty, or holding the songs given) and returns its id. The name must be non-empty after trimming. */
+export function createPlaylist(uid: string, name: string, songIds: string[] = []): string {
   const ref = doc(collection(db, 'users', uid, 'playlists'))
   const now = Timestamp.now()
-  const data: Playlist<Timestamp> = { name: cleanPlaylistName(name), songIds: [], createdAt: now, updatedAt: now }
+  const data: Playlist<Timestamp> = { name: cleanPlaylistName(name), songIds, createdAt: now, updatedAt: now }
   void setDoc(ref, data).catch(fail('create the playlist'))
   return ref.id
 }

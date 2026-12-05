@@ -6,6 +6,7 @@ import { lastOpenedText, openedText, toDate } from '../format'
 import { Field, Header, IconBack, IconDots, IconOut, IconPage, IconPlus, InlineText, PillSelect, SITE_ICONS, Sheet, TagInput, Thumb } from '../ui'
 import { navigate } from '../router'
 import { chartOpensInNewTab, chartPath } from './Chart'
+import { SongPlaylists } from './Playlists'
 
 const KEY_OPTIONS = [{ value: '', label: 'No key' }, ...KEY_ROOTS.map((k) => ({ value: k as string, label: k }))]
 const MODE_OPTIONS: { value: KeyMode; label: string }[] = [{ value: 'major', label: 'Major' }, { value: 'minor', label: 'Minor' }]
@@ -176,6 +177,9 @@ export function SongDetail({ id }: { id: string }) {
             </div>
           </>
         )}
+
+        {/* specs/playlists.md §3.5: after Resources, before Delete song. */}
+        <SongPlaylists song={song} />
 
         <button className="btn danger delete-song" type="button" onClick={removeSong}>Delete song</button>
       </div>

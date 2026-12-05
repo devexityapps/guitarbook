@@ -263,3 +263,97 @@ function SongPickerSheet({ songs, inPlaylist, onClose, onAdd }: {
     </Sheet>
   )
 }
+
+// ---- §3.5 Song detail: Playlists section -------------------------------------------
+
+/** Playlists by name, for Song detail's chips and checklist. */
+const byName = (a: PlaylistDoc, b: PlaylistDoc) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
+
+/**
+ * Song detail's Playlists section (§3.5): a chip per playlist the song is in, with Edit at the right of the heading;
+ * with none, just a dashed "+ playlist" button. Both open the checklist.
+ */
+export function SongPlaylists({ song }: { song: SongDoc }) {
+  const playlists = usePlaylists()
+  const [open, setOpen] = useState(false)
+  if (playlists === null) return null
+  const mine = playlists.filter((p) => p.songIds.includes(song.id)).sort(byName)
+  return (
+    <>
+      {mine.length === 0 ? (
+        <button type="button" className="add-field" aria-haspopup="dialog" onClick={() => setOpen(true)}>+ playlist</button>
+      ) : (
+        <>
+          <div className="section-row">
+            <h2 className="section">Playlists</h2>
+            <button type="button" className="add-link" aria-haspopup="dialog" onClick={() => setOpen(true)}>Edit</button>
+          </div>
+          <div className="chips">
+            {mine.map((p) => <a key={p.id} className="chip tag chip-link" href={`#/playlist/${p.id}`}>{p.name}</a>)}
+          </div>
+        </>
+      )}
+      {open && <PlaylistChecklist song={song} playlists={playlists} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** Every playlist with a checkbox: ticking appends the song, unticking removes it, both saved at once. */
+function PlaylistChecklist({ song, playlists, onClose }: { song: SongDoc; playlists: PlaylistDoc[]; onClose: () => void }) {
+  const uid = useUid()
+  const songs = useSongs()
+  const [naming, setNaming] = useState(false)
+  const [name, setName] = useState('')
+  const clean = cleanPlaylistName(name)
+  const sorted = [...playlists].sort(byName)
+
+  const create = (e: FormEvent) => {
+    e.preventDefault()
+    if (!clean) return
+    createPlaylist(uid, clean, [song.id])
+    setName('')
+    setNaming(false)
+  }
+
+  return (
+    <Sheet title={`Playlists for ${song.title}`} onClose={onClose}>
+      {sorted.length > 0 && (
+        <ul className="pick-list">
+          {sorted.map((p) => {
+            const on = p.songIds.includes(song.id)
+            return (
+              <li key={p.id}>
+                <label className="pick-row">
+                  <input
+                    type="checkbox"
+                    className="checkbox"
+                    checked={on}
+                    onChange={() => (on ? removeFromPlaylist(uid, p, song.id, songs) : addToPlaylist(uid, p, [song.id], songs))}
+                  />
+                  <span className="pick-main">
+                    <span className="pick-title">{p.name}</span>
+                    <span className="muted small">{songsText(songCount(p, songs))}</span>
+                  </span>
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {naming ? (
+        <form className="stack" onSubmit={create}>
+          <Field label="New playlist">
+            <input className="input" value={name} autoFocus maxLength={120} placeholder="e.g. Friday jam" onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <div className="row">
+            <button type="button" className="btn" onClick={() => { setNaming(false); setName('') }}>Cancel</button>
+            <button type="submit" className="btn primary" disabled={!clean}>Create</button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="add-link new-playlist" onClick={() => setNaming(true)}><IconPlus /> New playlist…</button>
+      )}
+      <button type="button" className="btn ghost" onClick={onClose}>Done</button>
+    </Sheet>
+  )
+}

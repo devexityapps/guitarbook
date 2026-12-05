@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { signOut } from 'firebase/auth'
 import { auth } from '../firebase'
-import { exportData, saveSetting, useSettings, useSongs, useUid } from '../data'
+import { exportData, saveSetting, usePlaylists, useSettings, useSongs, useUid } from '../data'
 import { IconBack, IconDownload } from '../ui'
 
 // SPEC §4.7 (Settings, minimal), laid out as design/settings.png.
@@ -11,6 +11,7 @@ const STALE_CHOICES = [7, 14, 30, 60, 90] as const
 export function Settings() {
   const uid = useUid()
   const songs = useSongs()
+  const playlists = usePlaylists()
   const settings = useSettings()
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
@@ -20,7 +21,7 @@ export function Settings() {
     setExporting(true)
     setExportError(null)
     try {
-      const json = await exportData(uid, settings, songs ?? [])
+      const json = await exportData(uid, settings, songs ?? [], playlists ?? [])
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
       const a = document.createElement('a')
       a.href = url
@@ -74,7 +75,7 @@ export function Settings() {
         </div>
 
         <h2 className="section">Your data</h2>
-        <button type="button" className="card settings-row" disabled={exporting || songs === null} onClick={() => void download()}>
+        <button type="button" className="card settings-row" disabled={exporting || songs === null || playlists === null} onClick={() => void download()}>
           <span className="settings-card-title">{exporting ? 'Preparing export…' : 'Export all data (JSON)'}</span>
           <IconDownload />
         </button>
